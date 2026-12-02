@@ -759,63 +759,6 @@
     }
   }
 
-  // ---- other routes to compare (Dijkstra on the walkway network: original only, with orange
-  //      paths, through the Quadrangle) + the group's measured routes for this pair
-  const TYPE_TAG = { original: 'Original walkways', alternative: 'Orange path', quadrangle_alternative: 'Quadrangle' };
-  function compareList(r) {
-    const walk = (r.alternative_routes || []).map((o) => ({
-      kind: 'walk', label: o.label, dist: o.estimated_distance_m, approx: o.distance_basis !== 'measured',
-      selected: o.is_selected, quad: o.quadrangle_path_used, detour: o.is_detour, coords: o.coordinates,
-      meta: `${o.start_entrance || ''} → ${o.end_entrance || ''}${o.quadrangle_path_used ? ` · ≈ ${fmt(o.quadrangle_contribution_m)} m inside the Quadrangle` : ''}`,
-    }));
-    const measured = ((r.measured_reference || {}).options || []).filter((o) => o.distance_m != null).map((o) => ({
-      kind: 'measured', label: `Measured: ${o.label.toLowerCase()}`, dist: o.distance_m, approx: false, selected: false,
-      quad: false, detour: false, flagged: o.status === 'flagged', coords: o.line ? o.line.coordinates : null,
-      meta: `${o.description || 'no description'} · Excel row ${o.excel_row}${o.line ? ` · closest traced line ≈ ${fmt(o.line.estimated_length_m)} m` : ''}`,
-    }));
-    return walk.concat(measured);
-  }
-
-  function renderAlternatives(r) {
-    const box = $('#resultAlternatives');
-    const items = compareList(r);
-    S.compare = items;
-    if (!items.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `
-      <h4>Compare routes</h4>
-      <p class="alt-intro">Walkway routes are found by Dijkstra on the walkway network (lengths are map-scale estimates).
-        Measured routes are the group's own distances from the Excel workbook. Press <b>View</b> to draw one as a dashed line.</p>
-      <ul>${items.map((o, i) => `
-        <li class="${o.quad ? 'quad' : ''} ${o.kind === 'measured' ? 'meas' : ''} ${o.selected ? 'selected' : ''}" data-alt="${i}">
-          <span class="alt-name">${esc(o.label)}<span class="alt-tags">${o.selected ? '<span>Selected</span>' : ''}${o.quad ? '<span class="q">Quadrangle</span>' : ''}${o.detour ? '<span class="d">Detour</span>' : ''}${o.kind === 'measured' ? '<span class="m">Measured</span>' : '<span class="e">Estimated</span>'}${o.flagged ? '<span class="d">Check value</span>' : ''}</span></span>
-          <span class="alt-dist">${o.approx ? '≈ ' : ''}${fmt(o.dist)} m</span>
-          <span class="alt-meta">${esc(o.meta)}</span>
-          ${o.selected ? '<span class="alt-shown">On the map</span>' : (o.coords && o.coords.length > 1 ? '<button type="button" aria-pressed="false">View</button>' : '<span class="alt-shown">No traced line</span>')}
-        </li>`).join('')}</ul>`;
-    $$('li[data-alt] button', box).forEach((btn) => btn.addEventListener('click', () => {
-      const i = Number(btn.closest('li').dataset.alt);
-      showAlternative(S.altViewing === i ? null : i);
-    }));
-    showAlternative(null, false);
-  }
-
-  function showAlternative(i, fit = true) {
-    S.altViewing = i;
-    el.lAltRoute.innerHTML = '';
-    $$('#resultAlternatives li[data-alt]').forEach((li) => {
-      const on = Number(li.dataset.alt) === i;
-      li.classList.toggle('viewing', on);
-      const btn = li.querySelector('button');
-      if (btn) { btn.textContent = on ? 'Hide' : 'View'; btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    });
-    if (i == null || !S.route || !S.compare || !S.compare[i] || !S.compare[i].coords) return;
-    const coords = S.compare[i].coords;
-    const d = pathD(coords);
-    svg('path', { d, class: 'alt-casing' }, el.lAltRoute);
-    svg('path', { d, class: `alt-line ${S.compare[i].kind === 'measured' ? 'measured' : ''}` }, el.lAltRoute);
-    if (fit) fitBounds(coords.concat(S.route.route_geometry), true);
-  }
-
   function renderRoute(r) {
     // ---- map: draw ONLY the segments Dijkstra selected (one route, one line)
     el.lRoute.innerHTML = '';
@@ -843,31 +786,6 @@
     badge.textContent = { measured: 'Measured distance', estimated: 'Estimated (map scale)', mixed: 'Partly estimated' }[r.distance_status];
     $('#resultStops').innerHTML = r.route.map((s, i) => `<li><span class="chip ${i === 0 ? 'a' : 'b'}">${esc(s.short_name || s.building_name)}</span></li>`).join('')
       + `<li class="type-li"><span class="chip type ${r.route_type}">${esc(r.route_type_label)}</span></li>`;
-    $('#resultDirect').innerHTML = `From the <b>${esc(r.selected_entrances.start || '')}</b> to the <b>${esc(r.selected_entrances.end || '')}</b>`
-      + (r.quadrangle_path_used ? ` · passes through the Quadrangle walkway (≈ ${fmt(r.quadrangle_contribution_m)} m of it, highlighted orange)` : '') + '.';
-    const m = r.measured_reference || {};
-    const mOpts = (m.options || []).filter((o) => o.distance_m != null);
-    $('#resultMeasured').innerHTML = mOpts.length ? `
-      <h4>Measured by the group</h4>
-      <p class="fine">From the Excel walking-distance workbook (Pairs sheet). Each value was measured along the route its description names, so it can differ from the estimated length of the line on the map.</p>
-      <table class="options"><thead><tr><th>Option</th><th>Distance</th><th>Description</th></tr></thead><tbody>
-        ${m.options.map((o) => `<tr class="${o.distance_m === m.shortest_available_m ? 'sel' : ''}"><td>${esc(o.label)}</td><td>${o.distance_m == null ? '–' : fmt(o.distance_m) + ' m'}</td><td>${esc(o.description)}${o.status === 'flagged' ? ' ⚠ check' : ''}</td></tr>`).join('')}
-      </tbody></table>` : '<h4>Measured by the group</h4><p class="fine">No measured distance is stored for this pair.</p>';
-    $('#resultWarnings').innerHTML = r.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('');
-    renderAlternatives(r);
-    $('#resultLegs').innerHTML = r.directions.length ? `<h4>Directions</h4><ol class="directions">${r.directions.map((d) => `<li class="${d.segment_type === 'arrival' ? 'arrive' : ''}">${esc(d.text)}</li>`).join('')}</ol>` : '';
-    const a = r.algorithm;
-    $('#algoStats').innerHTML = `
-      <div class="stat-grid">
-        <div><b>${a.graph_vertices}</b>vertices in the walkway graph</div>
-        <div><b>${a.graph_edges}</b>walkway edges (undirected)</div>
-        <div><b>${a.vertices_finalised}</b>vertices finalised</div>
-        <div><b>${a.edges_examined}</b>edges examined</div>
-        <div><b>${a.relaxations}</b>successful relaxations</div>
-        <div><b>${a.heap_pushes} / ${a.heap_pops}</b>heap pushes / pops</div>
-      </div>
-      <p class="visit-order"><b>Route nodes:</b> ${r.route_node_names.map(esc).join(' → ')}</p>`;
-    $('#geoExplain').textContent = r.geometry_explanation;
     el.result.hidden = false;
     el.info.hidden = true;
     S.selected = null;
@@ -885,7 +803,6 @@
 
   function clearRoute(resetSelects = true) {
     S.route = null;
-    S.altViewing = null;
     el.lRoute.innerHTML = '';
     el.lAltRoute.innerHTML = '';
     el.result.hidden = true;
