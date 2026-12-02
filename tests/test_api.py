@@ -212,7 +212,9 @@ class ApiContractTests(unittest.TestCase):
         js = (ROOT / "static/js/app.js").read_text(encoding="utf-8")
         self.assertIn("findRoute({ auto: true })", js)          # destination chosen -> route requested
         self.assertIn("reqSeq", js)                              # stale answers are ignored
-        for removed in ("resultDirect", "resultMeasured", "resultAlternatives", "resultLegs", "algoStats", "geoExplain"):
+        self.assertIn("alternative_routes", js)                  # alternative routes can be viewed
+        self.assertNotIn("measured_reference", js)               # Compare routes lists walkway routes only
+        for removed in ("resultDirect", "resultMeasured", "resultLegs", "algoStats", "geoExplain"):
             self.assertNotIn(removed, js)                        # route-card info panels were removed from the UI
         # the map draws ONLY the selected route's geometry (v3.0 drew a second, different line on top)
         self.assertIn("const g = r.route_geometry;", js)
