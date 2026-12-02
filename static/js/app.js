@@ -1,13 +1,10 @@
-/* =====================================================================
+/* 
    PSU PathFinder – browser code (vanilla JavaScript, no libraries)
 
    This file holds NO building names, IDs, coordinates or distances.
    Everything comes from the Flask API, which reads SQLite:
-     /api/locations  /api/entrances  /api/walkways  /api/paths
-     /api/footprints /api/route      /api/history   /api/data-report
    The browser only DRAWS what the backend returns; it never calculates
-   a distance or chooses a route by itself.
-   ===================================================================== */
+   a distance or chooses a route by itself. */
 (() => {
   'use strict';
 
@@ -759,6 +756,55 @@
     }
   }
 
+  // ---- other routes to compare: the walkway routes Dijkstra found for this pair
+  //      (the selected route + the alternatives: original walkways only, with orange paths,
+  //      through the Quadrangle). The group's measured Excel routes are not listed here.
+  function compareList(r) {
+    return (r.alternative_routes || []).map((o) => ({
+      label: o.label, dist: o.estimated_distance_m, approx: o.distance_basis !== 'measured',
+      selected: o.is_selected, quad: o.quadrangle_path_used, detour: o.is_detour, coords: o.coordinates,
+      meta: `${o.start_entrance || ''} → ${o.end_entrance || ''}${o.quadrangle_path_used ? ` · ≈ ${fmt(o.quadrangle_contribution_m)} m inside the Quadrangle` : ''}`,
+    }));
+  }
+
+  function renderAlternatives(r) {
+    const box = $('#resultAlternatives');
+    const items = compareList(r);
+    S.compare = items;
+    if (!items.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `
+      <h4>Compare routes</h4>
+      <ul>${items.map((o, i) => `
+        <li class="${o.quad ? 'quad' : ''} ${o.selected ? 'selected' : ''}" data-alt="${i}">
+          <span class="alt-name">${esc(o.label)}<span class="alt-tags">${o.selected ? '<span>Selected</span>' : ''}${o.quad ? '<span class="q">Quadrangle</span>' : ''}${o.detour ? '<span class="d">Detour</span>' : ''}</span></span>
+          <span class="alt-dist">${o.approx ? '≈ ' : ''}${fmt(o.dist)} m</span>
+          <span class="alt-meta">${esc(o.meta)}</span>
+          ${o.selected ? '<span class="alt-shown">On the map</span>' : (o.coords && o.coords.length > 1 ? '<button type="button" aria-pressed="false">View</button>' : '<span class="alt-shown">No traced line</span>')}
+        </li>`).join('')}</ul>`;
+    $$('li[data-alt] button', box).forEach((btn) => btn.addEventListener('click', () => {
+      const i = Number(btn.closest('li').dataset.alt);
+      showAlternative(S.altViewing === i ? null : i);
+    }));
+    showAlternative(null, false);
+  }
+
+  function showAlternative(i, fit = true) {
+    S.altViewing = i;
+    el.lAltRoute.innerHTML = '';
+    $$('#resultAlternatives li[data-alt]').forEach((li) => {
+      const on = Number(li.dataset.alt) === i;
+      li.classList.toggle('viewing', on);
+      const btn = li.querySelector('button');
+      if (btn) { btn.textContent = on ? 'Hide' : 'View'; btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    });
+    if (i == null || !S.route || !S.compare || !S.compare[i] || !S.compare[i].coords) return;
+    const coords = S.compare[i].coords;
+    const d = pathD(coords);
+    svg('path', { d, class: 'alt-casing' }, el.lAltRoute);
+    svg('path', { d, class: 'alt-line' }, el.lAltRoute);
+    if (fit) fitBounds(coords.concat(S.route.route_geometry), true);
+  }
+
   function renderRoute(r) {
     // ---- map: draw ONLY the segments Dijkstra selected (one route, one line)
     el.lRoute.innerHTML = '';
@@ -786,6 +832,7 @@
     badge.textContent = { measured: 'Measured distance', estimated: 'Estimated (map scale)', mixed: 'Partly estimated' }[r.distance_status];
     $('#resultStops').innerHTML = r.route.map((s, i) => `<li><span class="chip ${i === 0 ? 'a' : 'b'}">${esc(s.short_name || s.building_name)}</span></li>`).join('')
       + `<li class="type-li"><span class="chip type ${r.route_type}">${esc(r.route_type_label)}</span></li>`;
+    renderAlternatives(r);
     el.result.hidden = false;
     el.info.hidden = true;
     S.selected = null;
@@ -803,6 +850,7 @@
 
   function clearRoute(resetSelects = true) {
     S.route = null;
+    S.altViewing = null;
     el.lRoute.innerHTML = '';
     el.lAltRoute.innerHTML = '';
     el.result.hidden = true;
